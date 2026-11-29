@@ -315,6 +315,18 @@ function moisLabelFR(mois){
   return `${MOIS_NOMS[m-1]} ${y}`;
 }
 
+// 29/11/2026 : seuls les magasins du périmètre de la personne connectée (AR, franchisé, directeur…) sont proposés.
+// Périmètre fourni par zimbra-relay (/mon-perimetre) ; Olivier : tout le réseau. Relu après chaque connexion.
+let magasinsTous = [];
+async function appliquerPerimetre() {
+  try {
+    const h = arSessionToken ? { 'X-AR-Session': arSessionToken } : {};
+    const r = await fetch('https://zimbra-relay.oli-baroukh.workers.dev/mon-perimetre', { headers: h, cache: 'no-store' });
+    const p = r.ok ? await r.json() : null;
+    if (p && p.ok && !p.tout && Array.isArray(p.codes)) { const vus = new Set(p.codes.map(String)); magasins = magasinsTous.filter(m => vus.has(String(m.code))); }
+    else magasins = magasinsTous.slice();
+  } catch (e) { magasins = magasinsTous.slice(); }
+}
 async function loadMagasins(){
   try {
     const resp = await fetch(MAGASINS_CSV_URL + '?v=' + Date.now());
@@ -335,6 +347,8 @@ async function loadMagasins(){
         presentoirVerres: /^(oui|1|true)$/i.test((c[iPresentoir] || '').trim()),
       };
     }).filter(m => m.code && m.concept);
+    magasinsTous = magasins.slice();
+    await appliquerPerimetre();
 
     document.getElementById('loadMagStatus').style.display = 'none';
     document.getElementById('mag-search').disabled = false;
@@ -463,6 +477,7 @@ function loadArSession(){
     if (data && data.sessionToken && data.exp && data.exp > Date.now()) {
       arSessionToken = data.sessionToken;
       arSessionName = data.ar;
+      if (magasinsTous.length) appliquerPerimetre();
     } else {
       localStorage.removeItem(AR_SESSION_KEY);
     }
@@ -515,6 +530,7 @@ async function arLogin(){
     const data = await resp.json();
     if (!data.ok) throw new Error(data.error || 'Connexion refusée');
     arSessionToken = data.sessionToken;
+    appliquerPerimetre();
     arSessionName = data.ar;
     localStorage.setItem(AR_SESSION_KEY, JSON.stringify({ sessionToken: arSessionToken, ar: arSessionName, exp: Date.now() + data.expiresInMs }));
     document.getElementById('arUserInput').value = '';
@@ -529,6 +545,7 @@ async function arLogin(){
 
 function arLogout(){
   arSessionToken = null;
+  if (magasinsTous.length) appliquerPerimetre();
   arSessionName = null;
   localStorage.removeItem(AR_SESSION_KEY);
   applyArSessionUI();
